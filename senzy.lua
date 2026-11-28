@@ -1,11 +1,11 @@
 local SENZY = {
 	Options = {},
-	Folder = "SENZY",
-	Version = "1.5",
+	Folder = "SENZY HUB",
+	Version = "1",
 	-- studio / brand info, shown on the Info tab and the minimize button
 	Brand = {
 		Name = "SENZY HUB",
-		Description = "SENZY HUB",
+		Description = "SENZY INFO",
 		Logo = "rbxassetid://107218341568380",
 		Discord = "https://discord.gg/rhPgnAJE4B",
 	},
@@ -617,7 +617,8 @@ function SENZY:Window(Settings)
 	local userScale = 1
 	local fitScale = 1
 	local showWindow
-	local function applyScale()
+	local isZoomed = false
+	local function applyScale(zoomState, animate)
 		local sz = Settings.Size or UDim2.fromOffset(760, 520)
 		local dw, dh = sz.X.Offset, sz.Y.Offset
 		if dw <= 0 then dw = base.AbsoluteSize.X end
@@ -628,8 +629,19 @@ function SENZY:Window(Settings)
 		if dw > 0 and dh > 0 and vp.X > 0 and vp.Y > 0 then
 			fit = math.min(1, (vp.X * 0.94) / dw, (vp.Y * 0.92) / dh)
 		end
+		if type(zoomState) == "boolean" then isZoomed = zoomState end
 		fitScale = userScale * fit
-		baseScale.Scale = fitScale
+		if isZoomed and dw > 0 and dh > 0 then
+			-- grow by 20%, but never past the edges of the screen
+			local limit = math.min((vp.X * 0.97) / dw, (vp.Y * 0.95) / dh)
+			fitScale = math.max(fitScale, math.min(fitScale * 1.2, limit))
+		end
+		if animate then
+			tween(baseScale, TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+				{ Scale = fitScale }):Play()
+		else
+			baseScale.Scale = fitScale
+		end
 	end
 	applyScale()
 	do
@@ -660,14 +672,15 @@ function SENZY:Window(Settings)
 	})
 	glass(sidebar)
 
+	local HEADER_H = Settings.ControlsSide == "Right" and 66 or 86
 	-- Header (wordmark + subtitle + settings globe)
 	local header = new("Frame", {
 		Name = "Header",
 		BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 0, 66),
+		Size = UDim2.new(1, 0, 0, HEADER_H),
 		Parent = sidebar,
 	}, {
-		pad(18, 16, 0, 18),
+		pad(Settings.ControlsSide == "Right" and 18 or 40, 16, 0, 18),
 	})
 
 	local titleLabel = new("TextLabel", {
@@ -727,7 +740,7 @@ function SENZY:Window(Settings)
 	new("Frame", {
 		BackgroundColor3 = "line",
 		BorderSizePixel = 0,
-		Position = UDim2.fromOffset(0, 66),
+		Position = UDim2.fromOffset(0, HEADER_H),
 		Size = UDim2.new(1, 0, 0, 1),
 		Parent = sidebar,
 	})
@@ -737,8 +750,8 @@ function SENZY:Window(Settings)
 		Name = "TabList",
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
-		Position = UDim2.fromOffset(0, 67),
-		Size = UDim2.new(1, 0, 1, -67 - 62),
+		Position = UDim2.fromOffset(0, HEADER_H + 1),
+		Size = UDim2.new(1, 0, 1, -(HEADER_H + 1) - 62),
 		CanvasSize = UDim2.new(),
 		AutomaticCanvasSize = Enum.AutomaticSize.Y,
 		ScrollBarThickness = 2,
@@ -850,7 +863,7 @@ function SENZY:Window(Settings)
 		TextXAlignment = Enum.TextXAlignment.Left,
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.fromScale(0, 0.5),
-		Size = UDim2.new(1, -290, 1, 0),
+		Size = UDim2.new(1, Settings.ControlsSide == "Right" and -290 or -220, 1, 0),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = topbar,
 	})
@@ -858,7 +871,7 @@ function SENZY:Window(Settings)
 	local searchHolder = new("Frame", {
 		Name = "Search",
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -64, 0.5, 0),
+		Position = UDim2.new(1, Settings.ControlsSide == "Right" and -76 or 0, 0.5, 0),
 		Size = UDim2.fromOffset(200, 28),
 		BackgroundColor3 = "raise",
 		BorderSizePixel = 0,
@@ -881,41 +894,88 @@ function SENZY:Window(Settings)
 		Parent = searchHolder,
 	})
 
-	-- window controls (minimize / close)
+	-- window controls: macOS "traffic lights", top left by default.
+	-- Settings.ControlsSide = "Right" keeps them at the top right instead.
+	local controlsLeft = Settings.ControlsSide ~= "Right"
 	local controls = new("Frame", {
 		Name = "Controls",
 		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.fromScale(1, 0.5),
-		Size = UDim2.fromOffset(52, 22),
-		Parent = topbar,
+		AnchorPoint = Vector2.new(controlsLeft and 0 or 1, 0.5),
+		Position = controlsLeft and UDim2.fromOffset(14, 20) or UDim2.fromScale(1, 0.5),
+		Size = UDim2.fromOffset(66, 22),
+		ZIndex = 3,
+		Parent = controlsLeft and sidebar or topbar,
 	}, {
-		list(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right),
+		new("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal,
+			Padding = UDim.new(0, 3),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+		}),
 	})
 
-	local function ctlButton(txt, order)
+	local glyphs = {}
+	local function trafficLight(name, color, glyph, order)
+		-- the button is larger than the dot, so it is easier to hit on touch screens
 		local b = new("TextButton", {
-			BackgroundColor3 = "raise",
+			Name = name,
+			BackgroundTransparency = 1,
 			AutoButtonColor = false,
-			BorderSizePixel = 0,
-			Text = txt,
-			FontFace = font(W.bold),
-			TextColor3 = "label",
-			TextSize = 14,
+			Text = "",
 			LayoutOrder = order,
-			Size = UDim2.fromOffset(22, 22),
+			Size = UDim2.fromOffset(20, 22),
+			ZIndex = 3,
 			Parent = controls,
-		}, { corner(8), stroke("line", 1, 0) })
+		})
+		local dot = new("Frame", {
+			BackgroundColor3 = color,
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(13, 13),
+			ZIndex = 3,
+			Parent = b,
+		}, { corner(7), stroke(color:Lerp(Color3.fromRGB(0, 0, 0), 0.22), 1, 0) })
+		local mark = new("TextLabel", {
+			BackgroundTransparency = 1,
+			FontFace = font(W.bold),
+			Text = glyph,
+			TextColor3 = color:Lerp(Color3.fromRGB(0, 0, 0), 0.62),
+			TextSize = 13,
+			TextTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0.5, 0, 0.5, -1),
+			Size = UDim2.fromOffset(13, 13),
+			ZIndex = 4,
+			Parent = dot,
+		})
+		table.insert(glyphs, mark)
 		b.MouseEnter:Connect(function()
-			tween(b, T, { BackgroundColor3 = "hover", TextColor3 = "ink" }):Play()
+			tween(dot, T, { Size = UDim2.fromOffset(15, 15) }):Play()
 		end)
 		b.MouseLeave:Connect(function()
-			tween(b, T, { BackgroundColor3 = "raise", TextColor3 = "label" }):Play()
+			tween(dot, T, { Size = UDim2.fromOffset(13, 13) }):Play()
 		end)
 		return b
 	end
-	local minimize = ctlButton("-", 1)
-	local exit = ctlButton("x", 2)
+	local exit = trafficLight("Close", Color3.fromRGB(255, 95, 87), "×", 1)
+	local minimize = trafficLight("Minimize", Color3.fromRGB(254, 188, 46), "–", 2)
+	local zoom = trafficLight("Zoom", Color3.fromRGB(40, 200, 64), "+", 3)
+
+	-- like macOS, all three symbols appear when the pointer is over the group
+	local function showGlyphs(on)
+		for _, mark in ipairs(glyphs) do
+			tween(mark, T, { TextTransparency = on and 0 or 1 }):Play()
+		end
+	end
+	controls.MouseEnter:Connect(function() showGlyphs(true) end)
+	controls.MouseLeave:Connect(function() showGlyphs(false) end)
+
+	local zoomed = false
+	zoom.MouseButton1Click:Connect(function()
+		zoomed = not zoomed
+		applyScale(zoomed, true)
+	end)
 
 	-- element viewport (holds all tab content frames)
 	local viewport = new("Frame", {
@@ -1106,7 +1166,7 @@ function SENZY:Window(Settings)
 			BackgroundTransparency = 1,
 			Text = "",
 			AutoButtonColor = false,
-			Size = UDim2.new(1, -290, 1, 0),
+			Size = UDim2.new(1, Settings.ControlsSide == "Right" and -290 or -220, 1, 0),
 			Parent = topbar,
 		})
 		dragHandle.ZIndex = 0
@@ -1156,7 +1216,7 @@ function SENZY:Window(Settings)
 	local gsPanel = new("Frame", {
 		Name = "GlobalSettings",
 		AnchorPoint = Vector2.new(0, 0),
-		Position = UDim2.fromOffset(SIDEBAR_W - 6, 62),
+		Position = UDim2.fromOffset(SIDEBAR_W - 6, HEADER_H - 4),
 		AutomaticSize = Enum.AutomaticSize.XY,
 		BackgroundColor3 = "panel",
 		BorderSizePixel = 0,
@@ -2823,20 +2883,45 @@ function SENZY:Window(Settings)
 	function Window:Notify(cfg)
 		cfg = cfg or {}
 		local N = {}
+		-- cfg.Image replaces the logo; cfg.Image = false shows text only
+		local image = cfg.Image
+		if image == nil then image = Settings.Logo or SENZY.Brand.Logo end
+		local textX = image and 52 or 0
 		local card = new("Frame", {
 			Name = "Notification",
 			BackgroundColor3 = "panel",
+			BackgroundTransparency = 0.04,
 			BorderSizePixel = 0,
 			AutomaticSize = Enum.AutomaticSize.Y,
-			Size = UDim2.fromOffset(cfg.SizeX or 250, 0),
+			Size = UDim2.fromOffset(cfg.SizeX or 300, 0),
 			Parent = notifications,
 		}, {
-			corner(12), stroke("line2", 1, 0),
-			pad(10, 12, 12, 12), list(nil, 3),
+			corner(14), stroke("line2", 1, 0),
+			pad(12, 14, 12, 12),
 		})
+		if image then
+			local logo = new("ImageLabel", {
+				Name = "Logo",
+				BackgroundColor3 = "raise",
+				BorderSizePixel = 0,
+				ScaleType = Enum.ScaleType.Fit,
+				Image = "",
+				Size = UDim2.fromOffset(40, 40),
+				Parent = card,
+			}, { corner(10), stroke("line", 1, 0) })
+			task.spawn(function() logo.Image = resolveImage(image) end)
+		end
+		local body = new("Frame", {
+			Name = "Body",
+			BackgroundTransparency = 1,
+			AutomaticSize = Enum.AutomaticSize.Y,
+			Position = UDim2.fromOffset(textX, 0),
+			Size = UDim2.new(1, -textX, 0, 0),
+			Parent = card,
+		}, { list(nil, 3) })
 		local scale = new("UIScale", { Scale = 0, Parent = card })
 
-		new("TextLabel", {
+		local titleLabelN = new("TextLabel", {
 			BackgroundTransparency = 1,
 			FontFace = font(W.semi),
 			Text = cfg.Title or "SENZY",
@@ -2845,7 +2930,7 @@ function SENZY:Window(Settings)
 			TextXAlignment = Enum.TextXAlignment.Left,
 			AutomaticSize = Enum.AutomaticSize.Y,
 			Size = UDim2.new(1, 0, 0, 14),
-			Parent = card,
+			Parent = body,
 		})
 		new("TextLabel", {
 			BackgroundTransparency = 1,
@@ -2858,7 +2943,7 @@ function SENZY:Window(Settings)
 			AutomaticSize = Enum.AutomaticSize.Y,
 			LayoutOrder = 1,
 			Size = UDim2.new(1, 0, 0, 12),
-			Parent = card,
+			Parent = body,
 		})
 
 		local life = cfg.Lifetime or 3
@@ -2867,7 +2952,7 @@ function SENZY:Window(Settings)
 				BackgroundTransparency = 1,
 				LayoutOrder = 5,
 				Size = UDim2.new(1, 0, 0, 6),
-				Parent = card,
+				Parent = body,
 			})
 			local bar = new("Frame", {
 				BackgroundColor3 = "white",
@@ -2898,7 +2983,7 @@ function SENZY:Window(Settings)
 		end)
 
 		function N:Cancel() dismiss() end
-		function N:UpdateTitle(t) card.TextLabel.Text = t end
+		function N:UpdateTitle(t) titleLabelN.Text = t end
 		return N
 	end
 
