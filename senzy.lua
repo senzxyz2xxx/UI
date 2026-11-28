@@ -1,10 +1,11 @@
 local SENZY = {
 	Options = {},
 	Folder = "SENZY",
+	Version = "1.5",
 	-- studio / brand info, shown on the Info tab and the minimize button
 	Brand = {
-		Name = "SENZY",
-		Description = "SENZY UI Library",
+		Name = "SENZY HUB",
+		Description = "SENZY HUB",
 		Logo = "rbxassetid://107218341568380",
 		Discord = "https://discord.gg/rhPgnAJE4B",
 	},
@@ -337,81 +338,41 @@ local function resolveImage(img)
 end
 
 
---// Built-in icons, drawn from frames on a 16x16 grid so they never fail to load
-local function drawIcon(name, parent)
-	local holder = new("Frame", {
-		Name = "Icon_" .. name,
+--// Icons: Lucide image assets (IDs from the Fluent library's Icons.lua)
+SENZY.Icons = {
+	home        = "rbxassetid://10723407389",
+	info        = "rbxassetid://10723415903",
+	grid        = "rbxassetid://10723424838",
+	settings    = "rbxassetid://10734950309",
+	user        = "rbxassetid://10747373176",
+	star        = "rbxassetid://10734966248",
+	list        = "rbxassetid://10723433811",
+	eye         = "rbxassetid://10723346959",
+	["eye-off"] = "rbxassetid://10723346871",
+}
+
+-- accepts a name from SENZY.Icons, an asset id / URL, or a bare number
+local function iconSource(icon)
+	if SENZY.Icons[icon] then return SENZY.Icons[icon] end
+	local text = tostring(icon)
+	if text:match("^%d+$") then return "rbxassetid://" .. text end
+	if text:match("^rbx") or text:match("^http") then return resolveImage(text) end
+	warn("SENZY: unknown icon '" .. text .. "'")
+	return SENZY.Icons.list
+end
+
+local function makeIcon(icon, parent)
+	local image = new("ImageLabel", {
+		Name = "Icon",
 		BackgroundTransparency = 1,
+		Image = iconSource(icon),
+		ImageColor3 = "label",
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 0, 0.5, 0),
 		Size = UDim2.fromOffset(16, 16),
 		Parent = parent,
 	})
-	local painted = {} -- { instance, property }
-	local function shape(x, y, w, h, radius, rotation)
-		local f = new("Frame", {
-			BackgroundColor3 = "label",
-			BorderSizePixel = 0,
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromOffset(x, y),
-			Size = UDim2.fromOffset(w, h),
-			Rotation = rotation or 0,
-			Parent = holder,
-		}, { corner(radius or 1) })
-		table.insert(painted, { f, "BackgroundColor3" })
-		return f
-	end
-	local function outline(x, y, w, h, radius)
-		local f = new("Frame", {
-			BackgroundTransparency = 1,
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromOffset(x, y),
-			Size = UDim2.fromOffset(w, h),
-			Parent = holder,
-		}, { corner(radius) })
-		local line = stroke("label", 1.5, 0)
-		line.Parent = f
-		table.insert(painted, { line, "Color" })
-		return f
-	end
-
-	if name == "info" then
-		outline(8, 8, 13, 13, 7)
-		shape(8, 5, 2, 2, 1)
-		shape(8, 10, 2, 5, 1)
-	elseif name == "home" then
-		shape(8, 6, 9, 9, 1, 45) -- roof
-		shape(8, 11, 11, 8, 2)
-	elseif name == "grid" then
-		for _, pos in ipairs({ { 4, 4 }, { 12, 4 }, { 4, 12 }, { 12, 12 } }) do
-			shape(pos[1], pos[2], 6, 6, 2)
-		end
-	elseif name == "settings" then
-		for i, knobX in ipairs({ 11, 5, 9 }) do
-			local y = 3 + (i - 1) * 5
-			shape(8, y, 14, 2, 1)
-			shape(knobX, y, 4, 4, 2)
-		end
-	elseif name == "user" then
-		shape(8, 4.5, 7, 7, 4)
-		shape(8, 12.5, 13, 6, 3)
-	elseif name == "star" then
-		shape(8, 8, 9, 9, 2, 0)
-		shape(8, 8, 9, 9, 2, 45)
-	elseif name == "eye" then
-		outline(8, 8, 13, 9, 5)
-		shape(8, 8, 4, 4, 2)
-	else -- "list"
-		for i = 0, 2 do
-			shape(2, 3 + i * 5, 2, 2, 1)
-			shape(10, 3 + i * 5, 10, 2, 1)
-		end
-	end
-
-	local function setColor(token)
-		for _, item in ipairs(painted) do paint(item[1], item[2], token) end
-	end
-	return holder, setColor
+	return image, function(token) paint(image, "ImageColor3", token) end
 end
 
 -- pick a sensible icon when a tab has neither Icon nor Image
@@ -423,6 +384,138 @@ local function guessIcon(tabName)
 	if n:find("player", 1, true) or n:find("user", 1, true) then return "user" end
 	if n:find("element", 1, true) then return "grid" end
 	return "list"
+end
+
+
+--// Intro splash (yields until it has finished) --------------------------
+local function playIntro(gui, brand)
+	local function info(t, style, direction, repeats)
+		return TweenInfo.new(t, style or Enum.EasingStyle.Quad,
+			direction or Enum.EasingDirection.Out, repeats or 0)
+	end
+	local function circle()
+		return new("UICorner", { CornerRadius = UDim.new(1, 0) })
+	end
+
+	local splash = new("CanvasGroup", {
+		Name = "Intro",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(360, 380),
+		ZIndex = 60,
+		Parent = gui,
+	})
+	local splashScale = new("UIScale", { Parent = splash })
+
+	local function centered(class, size, props)
+		props.AnchorPoint = Vector2.new(0.5, 0.5)
+		props.Position = props.Position or UDim2.fromOffset(180, 165)
+		props.Size = UDim2.fromOffset(size, size)
+		props.Parent = splash
+		return new(class, props)
+	end
+
+	-- dark disc behind the logo, so it reads on any game background
+	local disc = centered("Frame", 0, {
+		BackgroundColor3 = "ground", BackgroundTransparency = 0.15, BorderSizePixel = 0,
+	})
+	circle().Parent = disc
+	tween(disc, info(0.45, Enum.EasingStyle.Back), { Size = UDim2.fromOffset(150, 150) }):Play()
+
+	-- two comet rings spinning in opposite directions
+	local function ring(size, thickness, startAngle, turn, seconds)
+		local f = centered("Frame", 40, { BackgroundTransparency = 1 })
+		circle().Parent = f
+		local line = stroke("white", thickness, 0)
+		line.Parent = f
+		local sweep = accentGradient(startAngle)
+		sweep.Transparency = NumberSequence.new(0, 1)
+		sweep.Parent = line
+		tween(f, info(0.6, Enum.EasingStyle.Back), { Size = UDim2.fromOffset(size, size) }):Play()
+		tween(sweep, info(seconds, Enum.EasingStyle.Linear, nil, -1), { Rotation = startAngle + turn }):Play()
+	end
+	ring(164, 3, 0, 360, 0.9)
+	ring(192, 1.5, 180, -360, 1.4)
+
+	-- logo spins and bounces in
+	local logo = centered("ImageLabel", 0, {
+		BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit,
+		Image = "", Rotation = -180, ZIndex = 3,
+	})
+	task.spawn(function() logo.Image = resolveImage(brand.Logo) end)
+	task.wait(0.15)
+	tween(logo, info(0.7, Enum.EasingStyle.Back), {
+		Size = UDim2.fromOffset(120, 120), Rotation = 0,
+	}):Play()
+	task.wait(0.35)
+
+	-- impact: shockwave + sparks
+	local wave = centered("Frame", 110, { BackgroundTransparency = 1 })
+	circle().Parent = wave
+	local waveLine = stroke("accent2", 4, 0)
+	waveLine.Parent = wave
+	tween(wave, info(0.6), { Size = UDim2.fromOffset(300, 300) }):Play()
+	tween(waveLine, info(0.6), { Transparency = 1, Thickness = 0 }):Play()
+
+	for i = 1, 16 do
+		local angle = (i / 16) * math.pi * 2
+		local distance = (i % 2 == 0) and 135 or 108
+		local spark = centered("Frame", (i % 2 == 0) and 7 or 5, {
+			BackgroundColor3 = (i % 2 == 0) and "accent2" or "accent",
+			BorderSizePixel = 0, Rotation = 45, ZIndex = 4,
+		})
+		tween(spark, info(0.7, Enum.EasingStyle.Quint), {
+			Position = UDim2.fromOffset(180 + math.cos(angle) * distance, 165 + math.sin(angle) * distance),
+			Size = UDim2.fromOffset(0, 0),
+			Rotation = 225,
+		}):Play()
+	end
+
+	-- name types itself in
+	local title = new("TextLabel", {
+		BackgroundTransparency = 1,
+		FontFace = font(W.bold),
+		Text = brand.Name,
+		TextColor3 = "ink",
+		TextSize = 30,
+		TextStrokeColor3 = "ground",
+		TextStrokeTransparency = 0.4,
+		MaxVisibleGraphemes = 0,
+		Position = UDim2.fromOffset(0, 271),
+		Size = UDim2.new(1, 0, 0, 36),
+		Parent = splash,
+	})
+	local count = utf8.len(brand.Name) or #brand.Name
+	for i = 1, count do
+		title.MaxVisibleGraphemes = i
+		task.wait(0.06)
+	end
+
+	-- loading bar
+	local barBack = new("Frame", {
+		BackgroundColor3 = "raise",
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromOffset(180, 319),
+		Size = UDim2.fromOffset(200, 5),
+		Parent = splash,
+	}, { circle() })
+	local barFill = new("Frame", {
+		BackgroundColor3 = "white",
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(0, 1),
+		Parent = barBack,
+	}, { circle(), accentGradient(0) })
+	tween(barFill, info(0.8, Enum.EasingStyle.Quart, Enum.EasingDirection.InOut),
+		{ Size = UDim2.fromScale(1, 1) }):Play()
+	task.wait(0.95)
+
+	-- zoom through and fade out
+	tween(splashScale, info(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.In), { Scale = 1.35 }):Play()
+	tween(splash, info(0.3), { GroupTransparency = 1 }):Play()
+	task.wait(0.3)
+	splash:Destroy()
 end
 
 
@@ -502,7 +595,10 @@ function SENZY:Window(Settings)
 	do
 		local edge = stroke("white", 1.4, 0.25)
 		edge.Parent = base
-		accentGradient(35).Parent = edge
+		local edgeSweep = accentGradient(35)
+		edgeSweep.Parent = edge
+		tween(edgeSweep, TweenInfo.new(5, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1),
+			{ Rotation = 395 }):Play()
 	end
 
 	--// Background image (behind everything) ---------------------------
@@ -1198,22 +1294,8 @@ function SENZY:Window(Settings)
 			local swStroke = stroke("accent", 1, 1)
 			swStroke.Parent = switcher
 
-			-- tset.Image = asset id / URL, tset.Icon = built-in icon name
-			local swIcon, setIcon
-			if tset.Image then
-				swIcon = new("ImageLabel", {
-					BackgroundTransparency = 1,
-					Image = resolveImage(tset.Image),
-					ImageColor3 = "label",
-					AnchorPoint = Vector2.new(0, 0.5),
-					Position = UDim2.new(0, 0, 0.5, 0),
-					Size = UDim2.fromOffset(16, 16),
-					Parent = switcher,
-				})
-				setIcon = function(token) paint(swIcon, "ImageColor3", token) end
-			else
-				swIcon, setIcon = drawIcon(tset.Icon or guessIcon(tset.Name), switcher)
-			end
+			-- tset.Icon = icon name or asset id (tset.Image still works)
+			local swIcon, setIcon = makeIcon(tset.Image or tset.Icon or guessIcon(tset.Name), switcher)
 			local swName = new("TextLabel", {
 				BackgroundTransparency = 1,
 				FontFace = font(W.med),
@@ -1251,6 +1333,7 @@ function SENZY:Window(Settings)
 			-- child's position but does NOT shrink its width, which overflows the
 			-- clip. Size the columns holder directly and center it instead.
 			local columns = new("Frame", {
+				Name = "Columns",
 				BackgroundTransparency = 1,
 				AutomaticSize = Enum.AutomaticSize.Y,
 				AnchorPoint = Vector2.new(0.5, 0),
@@ -2973,23 +3056,16 @@ function SENZY:Window(Settings)
 		BorderSizePixel = 0,
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, 0, 0.5, 2),
-		Size = UDim2.fromOffset(26, 26),
+		Size = UDim2.fromOffset(30, 30),
+		ZIndex = 3,
 		Parent = userInfo,
-	}, { corner(7) })
-	local eyeIcon, setEyeColor = drawIcon("eye", eyeBtn)
+	}, { corner(8), stroke("line2", 1, 0) })
+	local eyeIcon, setEyeColor = makeIcon("eye", eyeBtn)
 	eyeIcon.AnchorPoint = Vector2.new(0.5, 0.5)
 	eyeIcon.Position = UDim2.fromScale(0.5, 0.5)
-	local eyeSlash = new("Frame", {
-		BackgroundColor3 = "accent2",
-		BorderSizePixel = 0,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(18, 2),
-		Rotation = -40,
-		Visible = false,
-		ZIndex = 2,
-		Parent = eyeBtn,
-	}, { corner(1) })
+	eyeIcon.ZIndex = 4
+	eyeBtn.MouseEnter:Connect(function() tween(eyeBtn, T, { BackgroundColor3 = "hover" }):Play() end)
+	eyeBtn.MouseLeave:Connect(function() tween(eyeBtn, T, { BackgroundColor3 = "raise" }):Play() end)
 	local hiddenMark = new("TextLabel", {
 		BackgroundTransparency = 1,
 		FontFace = font(W.bold),
@@ -3000,8 +3076,8 @@ function SENZY:Window(Settings)
 		Visible = false,
 		Parent = headshot,
 	})
-	displayName.Size = UDim2.new(1, -72, 0, 13)
-	username.Size = UDim2.new(1, -72, 0, 12)
+	displayName.Size = UDim2.new(1, -76, 0, 13)
+	username.Size = UDim2.new(1, -76, 0, 12)
 	displayName.TextTruncate = Enum.TextTruncate.AtEnd
 	username.TextTruncate = Enum.TextTruncate.AtEnd
 
@@ -3012,8 +3088,8 @@ function SENZY:Window(Settings)
 		-- fixed-length mask, so the real name length is not revealed either
 		displayName.Text = state and LocalPlayer.DisplayName or "Hidden"
 		username.Text = state and ("@" .. LocalPlayer.Name) or "@********"
-		eyeSlash.Visible = not state
-		setEyeColor(state and "label" or "dim2")
+		eyeIcon.Image = state and SENZY.Icons.eye or SENZY.Icons["eye-off"]
+		setEyeColor(state and "ink" or "accent2")
 	end
 	applyUser(showUser)
 
@@ -3170,7 +3246,9 @@ function SENZY:Window(Settings)
 			tween(pop, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
 		end
 	end
+	local introPlaying = false
 	local function toggleMenu()
+		if introPlaying then return end
 		setMinimized(windowState) -- shown -> minimize; minimized -> restore
 	end
 
@@ -3370,6 +3448,7 @@ function SENZY:Window(Settings)
 		about:Image({ Image = brand.Logo, Height = 130 })
 		about:Header({ Text = brand.Name })
 		about:SubLabel({ Text = brand.Description })
+		about:SubLabel({ Text = "Version " .. SENZY.Version })
 
 		local community = info:Section("Community", "Right")
 		community:Paragraph({
@@ -3378,11 +3457,73 @@ function SENZY:Window(Settings)
 		})
 		community:Link({ Name = "Copy Discord Link", Url = brand.Discord })
 
+		for switcher, data in pairs(tabs) do
+			if data.name.Text == "Info" then Window.InfoSwitcher = switcher end
+		end
+
 		info:Select() -- default page until the script selects another tab
 		Window.InfoTab = info
 	end
 
-	showWindow(true)
+	-- window unfolds, then the sidebar and tabs fly in one after another
+	local function reveal()
+		showWindow(windowState)
+		sidebar.Position = UDim2.fromOffset(-30, 8)
+		tween(sidebar, TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+			{ Position = UDim2.fromOffset(8, 8) }):Play()
+		topbar.Position = UDim2.fromOffset(0, -48)
+		tween(topbar, TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+			{ Position = UDim2.fromOffset(0, 0) }):Play()
+
+		local ordered = {}
+		for switcher in pairs(tabs) do table.insert(ordered, switcher) end
+		table.sort(ordered, function(a, b) return a.LayoutOrder < b.LayoutOrder end)
+		-- the Info tab was created last but sits at the top
+		if Settings.Info ~= false and #ordered > 1 then
+			local infoIndex = table.find(ordered, Window.InfoSwitcher)
+			if infoIndex then table.insert(ordered, 1, table.remove(ordered, infoIndex)) end
+		end
+		for i, switcher in ipairs(ordered) do
+			local pop = new("UIScale", { Scale = 0, Parent = switcher })
+			task.delay(0.15 + i * 0.07, function()
+				tween(pop, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+					{ Scale = 1 }):Play()
+				task.wait(0.35)
+				pop:Destroy()
+			end)
+		end
+
+		if currentTabInstance then
+			local holder = currentTabInstance:FindFirstChild("Columns", true)
+			if holder then
+				holder.Position = UDim2.new(0.5, 0, 0, 60)
+				tween(holder, TweenInfo.new(0.6, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+					{ Position = UDim2.fromScale(0.5, 0) }):Play()
+			end
+		end
+	end
+
+	-- Settings.Intro = false skips the splash. The script keeps running while it
+	-- plays, so every tab and element is ready by the time the window appears.
+	if Settings.Intro == false then
+		reveal()
+	else
+		introPlaying = true
+		task.spawn(function()
+			local brand = table.clone(SENZY.Brand)
+			if type(Settings.Info) == "table" then
+				for k, v in pairs(Settings.Info) do brand[k] = v end
+			end
+			local ok, err = pcall(playIntro, gui, brand)
+			if not ok then
+				warn("SENZY intro failed: " .. tostring(err))
+				local leftover = gui:FindFirstChild("Intro")
+				if leftover then leftover:Destroy() end
+			end
+			introPlaying = false
+			if not unloaded then reveal() end -- the window must appear even if the intro broke
+		end)
+	end
 
 	return Window
 end
