@@ -1,6 +1,13 @@
 local SENZY = {
 	Options = {},
 	Folder = "SENZY",
+	-- studio / brand info, shown on the Info tab and the minimize button
+	Brand = {
+		Name = "SENZY",
+		Description = "SENZY UI Library",
+		Logo = "rbxassetid://107218341568380",
+		Discord = "https://discord.gg/rhPgnAJE4B",
+	},
 	GetService = function(service)
 		return cloneref and cloneref(game:GetService(service)) or game:GetService(service)
 	end,
@@ -330,6 +337,95 @@ local function resolveImage(img)
 end
 
 
+--// Built-in icons, drawn from frames on a 16x16 grid so they never fail to load
+local function drawIcon(name, parent)
+	local holder = new("Frame", {
+		Name = "Icon_" .. name,
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 0, 0.5, 0),
+		Size = UDim2.fromOffset(16, 16),
+		Parent = parent,
+	})
+	local painted = {} -- { instance, property }
+	local function shape(x, y, w, h, radius, rotation)
+		local f = new("Frame", {
+			BackgroundColor3 = "label",
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(x, y),
+			Size = UDim2.fromOffset(w, h),
+			Rotation = rotation or 0,
+			Parent = holder,
+		}, { corner(radius or 1) })
+		table.insert(painted, { f, "BackgroundColor3" })
+		return f
+	end
+	local function outline(x, y, w, h, radius)
+		local f = new("Frame", {
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(x, y),
+			Size = UDim2.fromOffset(w, h),
+			Parent = holder,
+		}, { corner(radius) })
+		local line = stroke("label", 1.5, 0)
+		line.Parent = f
+		table.insert(painted, { line, "Color" })
+		return f
+	end
+
+	if name == "info" then
+		outline(8, 8, 13, 13, 7)
+		shape(8, 5, 2, 2, 1)
+		shape(8, 10, 2, 5, 1)
+	elseif name == "home" then
+		shape(8, 6, 9, 9, 1, 45) -- roof
+		shape(8, 11, 11, 8, 2)
+	elseif name == "grid" then
+		for _, pos in ipairs({ { 4, 4 }, { 12, 4 }, { 4, 12 }, { 12, 12 } }) do
+			shape(pos[1], pos[2], 6, 6, 2)
+		end
+	elseif name == "settings" then
+		for i, knobX in ipairs({ 11, 5, 9 }) do
+			local y = 3 + (i - 1) * 5
+			shape(8, y, 14, 2, 1)
+			shape(knobX, y, 4, 4, 2)
+		end
+	elseif name == "user" then
+		shape(8, 4.5, 7, 7, 4)
+		shape(8, 12.5, 13, 6, 3)
+	elseif name == "star" then
+		shape(8, 8, 9, 9, 2, 0)
+		shape(8, 8, 9, 9, 2, 45)
+	elseif name == "eye" then
+		outline(8, 8, 13, 9, 5)
+		shape(8, 8, 4, 4, 2)
+	else -- "list"
+		for i = 0, 2 do
+			shape(2, 3 + i * 5, 2, 2, 1)
+			shape(10, 3 + i * 5, 10, 2, 1)
+		end
+	end
+
+	local function setColor(token)
+		for _, item in ipairs(painted) do paint(item[1], item[2], token) end
+	end
+	return holder, setColor
+end
+
+-- pick a sensible icon when a tab has neither Icon nor Image
+local function guessIcon(tabName)
+	local n = tostring(tabName):lower()
+	if n:find("info", 1, true) then return "info" end
+	if n:find("main", 1, true) or n:find("home", 1, true) then return "home" end
+	if n:find("setting", 1, true) or n:find("config", 1, true) then return "settings" end
+	if n:find("player", 1, true) or n:find("user", 1, true) then return "user" end
+	if n:find("element", 1, true) then return "grid" end
+	return "list"
+end
+
+
 --  WINDOW
 function SENZY:Window(Settings)
 	Settings = Settings or {}
@@ -369,6 +465,7 @@ function SENZY:Window(Settings)
 	end
 
 	local searchIndex = {} -- { inst, name(), kind, tab, section }
+	local userListeners = {}
 	local themeSync = {} -- refreshes the controls made by InsertThemeSection
 
 	--// Notifications layer ------------------------------------------
@@ -1075,6 +1172,7 @@ function SENZY:Window(Settings)
 			Size = UDim2.new(1, -24, 0, 0),
 			Parent = tabList,
 		}, { list(nil, 3) })
+		Group.Frame = groupFrame
 
 		if Settings.__firstGroup ~= false then
 			Settings.__firstGroup = false
@@ -1100,29 +1198,21 @@ function SENZY:Window(Settings)
 			local swStroke = stroke("accent", 1, 1)
 			swStroke.Parent = switcher
 
-			local swIcon
+			-- tset.Image = asset id / URL, tset.Icon = built-in icon name
+			local swIcon, setIcon
 			if tset.Image then
 				swIcon = new("ImageLabel", {
 					BackgroundTransparency = 1,
 					Image = resolveImage(tset.Image),
 					ImageColor3 = "label",
-					ImageTransparency = 0.4,
 					AnchorPoint = Vector2.new(0, 0.5),
 					Position = UDim2.new(0, 0, 0.5, 0),
 					Size = UDim2.fromOffset(16, 16),
 					Parent = switcher,
 				})
-			end
-			if not tset.Image then
-				-- a small dot keeps names aligned with tabs that have an icon
-				new("Frame", {
-					BackgroundColor3 = "accentText",
-					BorderSizePixel = 0,
-					AnchorPoint = Vector2.new(0.5, 0.5),
-					Position = UDim2.new(0, 8, 0.5, 0),
-					Size = UDim2.fromOffset(6, 6),
-					Parent = switcher,
-				}, { corner(3) })
+				setIcon = function(token) paint(swIcon, "ImageColor3", token) end
+			else
+				swIcon, setIcon = drawIcon(tset.Icon or guessIcon(tset.Name), switcher)
 			end
 			local swName = new("TextLabel", {
 				BackgroundTransparency = 1,
@@ -2403,6 +2493,52 @@ function SENZY:Window(Settings)
 					register(Flag or cfg.Flag, P)
 					return P
 				end
+				function Section:Image(cfg)
+					local holder = new("ImageLabel", {
+						BackgroundTransparency = 1,
+						Image = "",
+						ScaleType = Enum.ScaleType.Fit,
+						Size = UDim2.new(1, 0, 0, cfg.Height or 110),
+						Parent = card,
+					})
+					task.spawn(function() holder.Image = resolveImage(cfg.Image) end)
+					local Im = {}
+					function Im:SetVisibility(v) holder.Visible = v end
+					return Im
+				end
+				-- read-only link box with a copy button (Roblox cannot open web pages)
+				function Section:Link(cfg)
+					local url = cfg.Url or ""
+					local box = new("TextBox", {
+						BackgroundColor3 = "raise",
+						BorderSizePixel = 0,
+						FontFace = font(W.med),
+						Text = url,
+						TextColor3 = "accentText",
+						TextSize = 12,
+						TextEditable = false,
+						ClearTextOnFocus = false,
+						ClipsDescendants = true,
+						Size = UDim2.new(1, 0, 0, 30),
+						Parent = card,
+					}, { corner(8), stroke("line", 1, 0), pad(0, 8, 0, 8) })
+					local copy = Section:Button({
+						Name = cfg.Name or "Copy Link",
+						Callback = function()
+							local setter = setclipboard or toclipboard
+							local ok = setter ~= nil and pcall(setter, url)
+							Window:Notify({
+								Title = ok and "Copied" or "Copy manually",
+								Description = ok and "Link copied. Paste it in your browser."
+									or "Select the link in the box and copy it.",
+							})
+						end,
+					})
+					index(box, "Link", function() return cfg.Name or "Copy Link" end)
+					local Lk = {}
+					function Lk:SetVisibility(v) box.Visible = v; copy:SetVisibility(v) end
+					return Lk
+				end
 				function Section:Divider()
 					local Dv = {}
 					local d = new("Frame", {
@@ -2437,7 +2573,7 @@ function SENZY:Window(Settings)
 					local on = (btn == switcher)
 					tween(btn, T, { BackgroundTransparency = on and 0.82 or 1 }):Play()
 					tween(info.stroke, T, { Transparency = on and 0.45 or 1 }):Play()
-					if info.icon then tween(info.icon, T, { ImageTransparency = on and 0 or 0.4 }):Play() end
+					info.setIcon(on and "accentText" or "label")
 					tween(info.name, T, { TextColor3 = on and "ink" or "label" }):Play()
 				end
 				tabContent.Parent = viewport
@@ -2460,7 +2596,7 @@ function SENZY:Window(Settings)
 				end
 			end)
 
-			tabs[switcher] = { content = tabContent, stroke = swStroke, icon = swIcon, name = swName }
+			tabs[switcher] = { content = tabContent, stroke = swStroke, setIcon = setIcon, name = swName }
 			function Tab:Select() selectThis() end
 
 			--// Theme section (drop-in) ----------------------------
@@ -2488,6 +2624,15 @@ function SENZY:Window(Settings)
 						Callback = function(c) SENZY:SetTheme({ [key] = c }) end,
 					})
 				end
+
+				local hideName = ts:Toggle({
+					Name = "Hide my name",
+					Default = not Window:GetUserInfoState(),
+					Callback = function(hidden) Window:SetUserInfoState(not hidden) end,
+				})
+				table.insert(userListeners, function(shown)
+					if hideName:GetState() == shown then hideName:UpdateState(not shown, true) end
+				end)
 
 				ts:Divider()
 				local imageBox = ts:Input({
@@ -2810,23 +2955,83 @@ function SENZY:Window(Settings)
 	function Window:SetNotificationsState(s) notifications.Visible = s end
 	function Window:GetNotificationsState() return notifications.Visible end
 
-	local showUser = Settings.ShowUserInfo
-	if showUser == nil then showUser = true end
+	-- Eye button on the user card hides the avatar and both names. The choice is
+	-- remembered between runs when the environment can write files.
+	local showUser = Settings.ShowUserInfo ~= false
+	local function prefFile() return SENZY.Folder .. "/hide_user.txt" end
+	pcall(function()
+		if not isStudio and isfile and readfile and isfile(prefFile()) then
+			showUser = readfile(prefFile()) ~= "1"
+		end
+	end)
+
+	local eyeBtn = new("TextButton", {
+		Name = "HideName",
+		Text = "",
+		AutoButtonColor = false,
+		BackgroundColor3 = "raise",
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, 0, 0.5, 2),
+		Size = UDim2.fromOffset(26, 26),
+		Parent = userInfo,
+	}, { corner(7) })
+	local eyeIcon, setEyeColor = drawIcon("eye", eyeBtn)
+	eyeIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+	eyeIcon.Position = UDim2.fromScale(0.5, 0.5)
+	local eyeSlash = new("Frame", {
+		BackgroundColor3 = "accent2",
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(18, 2),
+		Rotation = -40,
+		Visible = false,
+		ZIndex = 2,
+		Parent = eyeBtn,
+	}, { corner(1) })
+	local hiddenMark = new("TextLabel", {
+		BackgroundTransparency = 1,
+		FontFace = font(W.bold),
+		Text = "?",
+		TextColor3 = "dim",
+		TextSize = 15,
+		Size = UDim2.fromScale(1, 1),
+		Visible = false,
+		Parent = headshot,
+	})
+	displayName.Size = UDim2.new(1, -72, 0, 13)
+	username.Size = UDim2.new(1, -72, 0, 12)
+	displayName.TextTruncate = Enum.TextTruncate.AtEnd
+	username.TextTruncate = Enum.TextTruncate.AtEnd
+
 	local function applyUser(state)
 		showUser = state
-		if state then
-			headshot.Image = (isReady and headshotImage) or ""
-			username.Text = "@" .. LocalPlayer.Name
-			displayName.Text = LocalPlayer.DisplayName
-		else
-			headshot.Image = ""
-			username.Text = "@" .. string.rep(".", #LocalPlayer.Name)
-			displayName.Text = string.rep(".", #LocalPlayer.DisplayName)
-		end
+		headshot.Image = (state and isReady and headshotImage) or ""
+		hiddenMark.Visible = not state
+		-- fixed-length mask, so the real name length is not revealed either
+		displayName.Text = state and LocalPlayer.DisplayName or "Hidden"
+		username.Text = state and ("@" .. LocalPlayer.Name) or "@********"
+		eyeSlash.Visible = not state
+		setEyeColor(state and "label" or "dim2")
 	end
 	applyUser(showUser)
-	function Window:SetUserInfoState(s) applyUser(s) end
+
+	function Window:SetUserInfoState(s)
+		s = s and true or false
+		if s == showUser then return end
+		applyUser(s)
+		pcall(function()
+			if not isStudio and writefile and isfolder and makefolder then
+				if not isfolder(SENZY.Folder) then makefolder(SENZY.Folder) end
+				writefile(prefFile(), s and "0" or "1")
+			end
+		end)
+		for _, fn in ipairs(userListeners) do fn(s) end
+	end
 	function Window:GetUserInfoState() return showUser end
+	eyeBtn.MouseButton1Click:Connect(function() Window:SetUserInfoState(not showUser) end)
+
 	-- acrylic no-ops kept for MacLib API compatibility
 	function Window:SetAcrylicBlurState() end
 	function Window:GetAcrylicBlurState() return false end
@@ -2892,7 +3097,7 @@ function SENZY:Window(Settings)
 	-- Floating restore button, shown while the window is minimized. Uses the
 	-- Settings.Logo image (rbxassetid:// or a raw http(s) URL) and falls back to
 	-- an "S" glyph when no logo is given. Draggable; a real drag is not a click.
-	local logoSrc = (Settings.Logo and resolveImage(Settings.Logo)) or ""
+	local logoSrc = resolveImage(Settings.Logo or SENZY.Brand.Logo) or ""
 	local restoreBtn = new("TextButton", {
 		Name = "Restore",
 		BackgroundColor3 = "panel",
@@ -2900,7 +3105,7 @@ function SENZY:Window(Settings)
 		BorderSizePixel = 0,
 		Text = "",
 		Position = Settings.LogoPosition or UDim2.fromOffset(24, 24),
-		Size = UDim2.fromOffset(46, 46),
+		Size = UDim2.fromOffset(54, 54),
 		Visible = false,
 		ZIndex = 25,
 		Parent = gui,
@@ -3151,6 +3356,32 @@ function SENZY:Window(Settings)
 		ContentProvider:PreloadAsync(preload)
 	end)
 
+	-- built-in Info tab, pinned above every other tab (Settings.Info = false hides it)
+	if Settings.Info ~= false then
+		local brand = table.clone(SENZY.Brand)
+		if type(Settings.Info) == "table" then
+			for k, v in pairs(Settings.Info) do brand[k] = v end
+		end
+		local infoGroup = Window:TabGroup()
+		infoGroup.Frame.LayoutOrder = -100
+		local info = infoGroup:Tab({ Name = "Info", Icon = "info" })
+
+		local about = info:Section("About", "Left")
+		about:Image({ Image = brand.Logo, Height = 130 })
+		about:Header({ Text = brand.Name })
+		about:SubLabel({ Text = brand.Description })
+
+		local community = info:Section("Community", "Right")
+		community:Paragraph({
+			Header = "Discord",
+			Body = "Join the " .. brand.Name .. " server for updates and help.",
+		})
+		community:Link({ Name = "Copy Discord Link", Url = brand.Discord })
+
+		info:Select() -- default page until the script selects another tab
+		Window.InfoTab = info
+	end
+
 	showWindow(true)
 
 	return Window
@@ -3172,15 +3403,10 @@ function SENZY:Demo()
 		Default = Window:GetNotificationsState(),
 		Callback = function(b) Window:SetNotificationsState(b) end,
 	})
-	Window:GlobalSetting({
-		Name = "Show User Info",
-		Default = Window:GetUserInfoState(),
-		Callback = function(b) Window:SetUserInfoState(b) end,
-	})
 
 	local group = Window:TabGroup()
-	local main = group:Tab({ Name = "Demo", Image = "rbxassetid://18821914323" })
-	local settings = group:Tab({ Name = "Settings", Image = "rbxassetid://10734950309" })
+	local main = group:Tab({ Name = "Demo", Icon = "home" })
+	local settings = group:Tab({ Name = "Settings", Icon = "settings" })
 
 	local sec = main:Section({ Name = "Controls", Side = "Left" })
 
