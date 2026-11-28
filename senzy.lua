@@ -23,6 +23,7 @@ local LocalPlayer = Players.LocalPlayer
 local function rgb(r, g, b) return Color3.fromRGB(r, g, b) end
 
 SENZY.Presets = {
+	Senzy    = { Accent = rgb(164, 108, 232), Accent2 = rgb(238, 128, 196), Background = rgb(15, 11, 21),    Text = rgb(246, 238, 250) },
 	Nebula   = { Accent = rgb(79, 124, 255),  Accent2 = rgb(155, 92, 255),  Background = rgb(13, 13, 22),    Text = rgb(237, 238, 250) },
 	Ocean    = { Accent = rgb(56, 132, 255),  Accent2 = rgb(34, 200, 238),  Background = rgb(10, 15, 24),    Text = rgb(232, 242, 250) },
 	Amethyst = { Accent = rgb(139, 92, 246),  Accent2 = rgb(217, 100, 239), Background = rgb(17, 12, 24),    Text = rgb(244, 237, 250) },
@@ -31,7 +32,7 @@ SENZY.Presets = {
 	Mono     = { Accent = rgb(240, 240, 240), Accent2 = rgb(170, 170, 170), Background = rgb(10, 10, 10),    Text = rgb(240, 240, 240) },
 	Light    = { Accent = rgb(70, 105, 240),  Accent2 = rgb(135, 80, 235),  Background = rgb(244, 245, 250), Text = rgb(25, 27, 40) },
 }
-SENZY.PresetOrder = { "Nebula", "Ocean", "Amethyst", "Rose", "Emerald", "Mono", "Light" }
+SENZY.PresetOrder = { "Senzy", "Nebula", "Ocean", "Amethyst", "Rose", "Emerald", "Mono", "Light" }
 
 local C = {
 	scrim = rgb(0, 0, 0),
@@ -63,8 +64,8 @@ local function buildPalette(t)
 	C.onAccent = lum > 0.68 and rgb(18, 18, 24) or C.white
 end
 
-SENZY.Theme = table.clone(SENZY.Presets.Nebula)
-SENZY.ThemeName = "Nebula"
+SENZY.Theme = table.clone(SENZY.Presets.Senzy)
+SENZY.ThemeName = "Senzy"
 buildPalette(SENZY.Theme)
 
 -- Live bindings: instance -> { property = theme key | function }.
@@ -393,6 +394,7 @@ function SENZY:Window(Settings)
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = Settings.Size or UDim2.fromOffset(760, 520),
+		Visible = false, -- shown with an animation once everything is built
 		BackgroundColor3 = "ground",
 		BorderSizePixel = 0,
 		Parent = gui,
@@ -420,6 +422,8 @@ function SENZY:Window(Settings)
 
 	--// Responsive fit: shrink the window to fit small screens (mobile) ---
 	local userScale = 1
+	local fitScale = 1
+	local showWindow
 	local function applyScale()
 		local sz = Settings.Size or UDim2.fromOffset(760, 520)
 		local dw, dh = sz.X.Offset, sz.Y.Offset
@@ -431,7 +435,8 @@ function SENZY:Window(Settings)
 		if dw > 0 and dh > 0 and vp.X > 0 and vp.Y > 0 then
 			fit = math.min(1, (vp.X * 0.94) / dw, (vp.Y * 0.92) / dh)
 		end
-		baseScale.Scale = userScale * fit
+		fitScale = userScale * fit
+		baseScale.Scale = fitScale
 	end
 	applyScale()
 	do
@@ -876,9 +881,13 @@ function SENZY:Window(Settings)
 		end
 		noResult.Visible = count == 0
 		local h = count == 0 and 40 or math.min(280, count * 42 + 12)
-		results.Size = UDim2.fromOffset(300, h)
 		resultList.CanvasPosition = Vector2.new(0, 0)
-		results.Visible = true
+		if not results.Visible then
+			results.Size = UDim2.fromOffset(300, 0)
+			results.ClipsDescendants = true
+			results.Visible = true
+		end
+		tween(results, TQ, { Size = UDim2.fromOffset(300, h) }):Play()
 	end
 
 	globalSearch:GetPropertyChangedSignal("Text"):Connect(runSearch)
@@ -1104,6 +1113,17 @@ function SENZY:Window(Settings)
 					Parent = switcher,
 				})
 			end
+			if not tset.Image then
+				-- a small dot keeps names aligned with tabs that have an icon
+				new("Frame", {
+					BackgroundColor3 = "accentText",
+					BorderSizePixel = 0,
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.new(0, 8, 0.5, 0),
+					Size = UDim2.fromOffset(6, 6),
+					Parent = switcher,
+				}, { corner(3) })
+			end
 			local swName = new("TextLabel", {
 				BackgroundTransparency = 1,
 				FontFace = font(W.med),
@@ -1111,8 +1131,8 @@ function SENZY:Window(Settings)
 				TextColor3 = "label",
 				TextSize = 13,
 				TextXAlignment = Enum.TextXAlignment.Left,
-				Position = UDim2.new(0, tset.Image and 24 or 0, 0, 0),
-				Size = UDim2.new(1, -(tset.Image and 24 or 0), 1, 0),
+				Position = UDim2.new(0, 26, 0, 0),
+				Size = UDim2.new(1, -26, 1, 0),
 				Parent = switcher,
 			})
 
@@ -1271,6 +1291,30 @@ function SENZY:Window(Settings)
 						tween(btn, T, { BackgroundColor3 = "raise" }):Play()
 						tween(lbl, T, { TextColor3 = "ink2" }):Play()
 					end)
+					btn.ClipsDescendants = true
+					btn.InputBegan:Connect(function(i)
+						if i.UserInputType ~= Enum.UserInputType.MouseButton1
+							and i.UserInputType ~= Enum.UserInputType.Touch then return end
+						local k = baseScale.Scale > 0 and baseScale.Scale or 1
+						local x = (i.Position.X - btn.AbsolutePosition.X) / k
+						local y = (i.Position.Y - btn.AbsolutePosition.Y) / k
+						local ripple = new("Frame", {
+							BackgroundColor3 = "accent2",
+							BackgroundTransparency = 0.6,
+							BorderSizePixel = 0,
+							AnchorPoint = Vector2.new(0.5, 0.5),
+							Position = UDim2.fromOffset(x, y),
+							Size = UDim2.fromOffset(0, 0),
+							Parent = btn,
+						}, { new("UICorner", { CornerRadius = UDim.new(1, 0) }) })
+						local reach = btn.AbsoluteSize.X / k * 2
+						local info = TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+						tween(ripple, info, {
+							Size = UDim2.fromOffset(reach, reach),
+							BackgroundTransparency = 1,
+						}):Play()
+						task.delay(0.45, function() ripple:Destroy() end)
+					end)
 					btn.MouseButton1Click:Connect(function()
 						if cfg.Callback then task.spawn(cfg.Callback) end
 					end)
@@ -1285,7 +1329,7 @@ function SENZY:Window(Settings)
 				function Section:Toggle(cfg, Flag)
 					local Tg = { Settings = cfg, Class = "Toggle" }
 					local row = baseRow(30)
-					nameLabel(row, cfg.Name, 52)
+					nameLabel(row, cfg.Name, 70)
 
 					local pill = new("TextButton", {
 						BackgroundColor3 = "raise",
@@ -1309,18 +1353,60 @@ function SENZY:Window(Settings)
 						Parent = pill,
 					}, { corner(7) })
 
+					-- status light in front of the switch: halo + solid core
+					local light = new("Frame", {
+						Name = "StatusLight",
+						BackgroundTransparency = 1,
+						AnchorPoint = Vector2.new(0.5, 0.5),
+						Position = UDim2.new(1, -52, 0.5, 0),
+						Size = UDim2.fromOffset(18, 18),
+						Parent = row,
+					})
+					local function orb(size, transparency, color)
+						return new("Frame", {
+							BackgroundColor3 = color,
+							BackgroundTransparency = transparency,
+							BorderSizePixel = 0,
+							AnchorPoint = Vector2.new(0.5, 0.5),
+							Position = UDim2.fromScale(0.5, 0.5),
+							Size = UDim2.fromOffset(size, size),
+							Parent = light,
+						}, { new("UICorner", { CornerRadius = UDim.new(1, 0) }) })
+					end
+					local halo = orb(12, 1, "ok")
+					local core = orb(6, 0, "dim2")
+					local pulse
+
+					local function renderLight(on)
+						if pulse then pulse:Cancel(); pulse = nil end
+						tween(core, T, { BackgroundColor3 = on and "ok" or "dim2" }):Play()
+						if on then
+							halo.Size = UDim2.fromOffset(10, 10)
+							halo.BackgroundTransparency = 0.5
+							-- repeats forever, reversing, for a soft breathing glow
+							pulse = tween(halo, TweenInfo.new(0.9, Enum.EasingStyle.Sine,
+								Enum.EasingDirection.InOut, -1, true),
+								{ Size = UDim2.fromOffset(18, 18), BackgroundTransparency = 0.85 })
+							pulse:Play()
+						else
+							halo.BackgroundTransparency = 1
+						end
+					end
+
+					local spring = TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 					local st = cfg.Default and true or false
 					local function render(fireCb)
+						renderLight(st)
 						pillSweep.Enabled = st
 						if st then
 							tween(pill, T, { BackgroundColor3 = "white" }):Play()
-							tween(knob, T, {
+							tween(knob, spring, {
 								Position = UDim2.new(1, -17, 0.5, 0),
 								BackgroundColor3 = "onAccent",
 							}):Play()
 						else
 							tween(pill, T, { BackgroundColor3 = "raise" }):Play()
-							tween(knob, T, {
+							tween(knob, spring, {
 								Position = UDim2.new(0, 3, 0.5, 0),
 								BackgroundColor3 = "dim",
 							}):Play()
@@ -1329,6 +1415,10 @@ function SENZY:Window(Settings)
 						if fireCb and cfg.Callback then task.spawn(cfg.Callback, st) end
 					end
 					render(false)
+					-- tweens may not run while the tab is detached; restart the glow on show
+					row.AncestryChanged:Connect(function()
+						if st then renderLight(true) end
+					end)
 					index(row, "Toggle", function() return cfg.Name end)
 					pill.MouseButton1Click:Connect(function()
 						st = not st; render(true)
@@ -1926,30 +2016,48 @@ function SENZY:Window(Settings)
 						Parent = pnl,
 					})
 
-					local wheel = new("ImageButton", {
-						BackgroundTransparency = 1,
-						Image = "rbxassetid://2849458409",
+					-- Drawn entirely with gradients, so there is no image that can fail to load.
+					-- square: left/right = saturation, up/down = brightness
+					local square = new("TextButton", {
+						Name = "SatValSquare",
+						Text = "",
 						AutoButtonColor = false,
+						BackgroundColor3 = Color3.fromRGB(255, 0, 0),
+						BorderSizePixel = 0,
 						LayoutOrder = 1,
-						Size = UDim2.fromOffset(150, 150),
-						SizeConstraint = Enum.SizeConstraint.RelativeYY,
+						Size = UDim2.new(1, 0, 0, 130),
 						ZIndex = 41,
 						Parent = pnl,
-					})
-					local target = new("ImageLabel", {
+					}, { corner(6) })
+					local function shade(color, rotation, from, to, z)
+						new("Frame", {
+							BackgroundColor3 = color,
+							BorderSizePixel = 0,
+							Size = UDim2.fromScale(1, 1),
+							ZIndex = z,
+							Parent = square,
+						}, {
+							corner(6),
+							new("UIGradient", {
+								Rotation = rotation,
+								Transparency = NumberSequence.new(from, to),
+							}),
+						})
+					end
+					shade(Color3.fromRGB(255, 255, 255), 0, 0, 1, 1)
+					shade(Color3.fromRGB(0, 0, 0), 90, 1, 0, 2)
+					local target = new("Frame", {
 						BackgroundTransparency = 1,
-						Image = "rbxassetid://73265255323268",
-						ImageColor3 = "scrim",
 						AnchorPoint = Vector2.new(0.5, 0.5),
-						Position = UDim2.fromScale(0.5, 0.5),
-						Size = UDim2.fromOffset(18, 18),
-						ZIndex = 42,
-						Parent = wheel,
-					})
+						Size = UDim2.fromOffset(12, 12),
+						ZIndex = 3,
+						Parent = square,
+					}, { corner(6), stroke(Color3.fromRGB(255, 255, 255), 2, 0) })
 
-					local valBar = new("TextButton", {
-						AutoButtonColor = false,
+					local hueBar = new("TextButton", {
+						Name = "HueBar",
 						Text = "",
+						AutoButtonColor = false,
 						BackgroundColor3 = Color3.fromRGB(255, 255, 255),
 						BorderSizePixel = 0,
 						LayoutOrder = 2,
@@ -1957,18 +2065,19 @@ function SENZY:Window(Settings)
 						ZIndex = 41,
 						Parent = pnl,
 					}, { corner(4) })
-					new("UIGradient", {
-						Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(0, 0, 0)),
-						Parent = valBar,
-					})
-					local valKnob = new("Frame", {
-						BackgroundColor3 = "ink",
+					local stops = {}
+					for i = 0, 6 do
+						table.insert(stops, ColorSequenceKeypoint.new(i / 6, Color3.fromHSV((i % 6) / 6, 1, 1)))
+					end
+					new("UIGradient", { Color = ColorSequence.new(stops), Parent = hueBar })
+					local hueKnob = new("Frame", {
+						BackgroundColor3 = Color3.fromRGB(255, 255, 255),
 						BorderSizePixel = 0,
 						AnchorPoint = Vector2.new(0.5, 0.5),
 						Position = UDim2.fromScale(0, 0.5),
 						Size = UDim2.fromOffset(6, 20),
 						ZIndex = 42,
-						Parent = valBar,
+						Parent = hueBar,
 					}, { corner(3), stroke("scrim", 1, 0.3) })
 
 					-- RGB / Hex inputs
@@ -2053,7 +2162,7 @@ function SENZY:Window(Settings)
 
 					-- color math
 					local hue, sat, val = 0, 0, 1
-					local wheelDown, barDown = false, false
+					local squareDown, hueDown = false, false
 					local lastPointer = Vector2.new()
 					local function isPress(i)
 						return i.UserInputType == Enum.UserInputType.MouseButton1
@@ -2067,55 +2176,46 @@ function SENZY:Window(Settings)
 						fB.Text = tostring(math.floor(c.B * 255 + 0.5))
 						fHex.Text = string.format("#%02X%02X%02X",
 							math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5))
-						valBar.BackgroundColor3 = Color3.fromHSV(hue, sat, 1)
+						square.BackgroundColor3 = Color3.fromHSV(hue, 1, 1)
 					end
-					local function ringFromHS()
-						local r = wheel.AbsoluteSize.X / 2
-						local phi = hue * 2 * math.pi
-						local len = sat * r
-						target.Position = UDim2.new(0.5, math.cos(phi) * len, 0.5, -math.sin(phi) * len)
-					end
-					local function barFromVal()
-						valKnob.Position = UDim2.fromScale(1 - val, 0.5)
-					end
-					local function syncAll() pushInputs(); ringFromHS(); barFromVal() end
-
-					local function updateRing(mx, my)
-						local r = wheel.AbsoluteSize.X / 2
-						local d = Vector2.new(mx, my) - wheel.AbsolutePosition - wheel.AbsoluteSize / 2
-						if d:Dot(d) > r * r then d = d.Unit * r end
-						target.Position = UDim2.new(0.5, d.X, 0.5, d.Y)
-						local phi = math.atan2(-d.Y, d.X)
-						hue = (phi / (2 * math.pi)) % 1
-						sat = math.clamp(d.Magnitude / r, 0, 1)
+					local function syncAll()
 						pushInputs()
-					end
-					local function updateBar(mx)
-						local a = math.clamp((mx - valBar.AbsolutePosition.X) / valBar.AbsoluteSize.X, 0, 1)
-						valKnob.Position = UDim2.fromScale(a, 0.5)
-						val = 1 - a
-						pushInputs()
+						target.Position = UDim2.fromScale(sat, 1 - val)
+						hueKnob.Position = UDim2.fromScale(hue, 0.5)
 					end
 
-					wheel.InputBegan:Connect(function(i)
+					local function fraction(p, start, size)
+						return size > 0 and math.clamp((p - start) / size, 0, 1) or 0
+					end
+					local function updateSquare(x, y)
+						sat = fraction(x, square.AbsolutePosition.X, square.AbsoluteSize.X)
+						val = 1 - fraction(y, square.AbsolutePosition.Y, square.AbsoluteSize.Y)
+						syncAll()
+					end
+					local function updateHue(x)
+						hue = fraction(x, hueBar.AbsolutePosition.X, hueBar.AbsoluteSize.X)
+						syncAll()
+					end
+
+					square.InputBegan:Connect(function(i)
 						if isPress(i) then
-							wheelDown = true; updateRing(i.Position.X, i.Position.Y)
+							squareDown = true; updateSquare(i.Position.X, i.Position.Y)
 						end
 					end)
-					valBar.InputBegan:Connect(function(i)
+					hueBar.InputBegan:Connect(function(i)
 						if isPress(i) then
-							barDown = true; updateBar(i.Position.X)
+							hueDown = true; updateHue(i.Position.X)
 						end
 					end)
 					connect(UserInputService.InputEnded, function(i)
-						if isPress(i) then wheelDown, barDown = false, false end
+						if isPress(i) then squareDown, hueDown = false, false end
 					end)
 					connect(UserInputService.InputChanged, function(i)
 						if i.UserInputType == Enum.UserInputType.MouseMovement
 							or i.UserInputType == Enum.UserInputType.Touch then
 							lastPointer = Vector2.new(i.Position.X, i.Position.Y)
-							if wheelDown then updateRing(lastPointer.X, lastPointer.Y)
-							elseif barDown then updateBar(lastPointer.X) end
+							if squareDown then updateSquare(lastPointer.X, lastPointer.Y)
+							elseif hueDown then updateHue(lastPointer.X) end
 						end
 					end)
 
@@ -2148,7 +2248,11 @@ function SENZY:Window(Settings)
 					end
 					loadFromSettings()
 
+					local pnlScale = new("UIScale", { Parent = pnl })
 					local function openModal()
+						pnlScale.Scale = 0.85
+						tween(pnlScale, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+							{ Scale = 1 }):Play()
 						modal.Visible = true
 						loadFromSettings()
 					end
@@ -2339,6 +2443,9 @@ function SENZY:Window(Settings)
 				tabContent.Parent = viewport
 				tabContent.Visible = true
 				currentTabInstance = tabContent
+				columns.Position = UDim2.new(0.5, 0, 0, 18)
+				tween(columns, TweenInfo.new(0.25, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+					{ Position = UDim2.fromScale(0.5, 0) }):Play()
 				currentTabLabel.Text = tset.Name or ""
 			end
 			switcher.MouseButton1Click:Connect(selectThis)
@@ -2408,7 +2515,7 @@ function SENZY:Window(Settings)
 					Window:Notify({ Title = "Theme", Description = ok and "Theme saved." or tostring(err) })
 				end })
 				ts:Button({ Name = "Reset Theme", Callback = function()
-					SENZY:SetTheme("Nebula")
+					SENZY:SetTheme("Senzy")
 					SENZY:SetBackground("", 0.55, 0.3)
 				end })
 
@@ -2691,7 +2798,10 @@ function SENZY:Window(Settings)
 	--  WINDOW STATE / CONTROLS
 	function Window:UpdateTitle(t) titleLabel.Text = t end
 	function Window:UpdateSubtitle(t) subtitleLabel.Text = t end
-	function Window:SetState(s) windowState = s; base.Visible = s end
+	function Window:SetState(s)
+		windowState = s
+		showWindow(s)
+	end
 	function Window:GetState() return windowState end
 	function Window:SetSize(sz) base.Size = sz end
 	function Window:GetSize() return base.Size end
@@ -2771,6 +2881,10 @@ function SENZY:Window(Settings)
 		for flag, obj in pairs(ownedFlags) do
 			if SENZY.Options[flag] == obj then SENZY.Options[flag] = nil end
 		end
+		if base.Visible then
+			tween(baseScale, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.In), { Scale = 0 }):Play()
+			task.wait(0.2)
+		end
 		gui:Destroy()
 	end
 	function Window.onUnloaded(cb) onUnload = cb end
@@ -2821,11 +2935,35 @@ function SENZY:Window(Settings)
 		tween(restoreBtn, T, { BackgroundColor3 = "panel" }):Play()
 	end)
 
+	local animToken = 0
+	function showWindow(show)
+		animToken += 1
+		local token = animToken
+		if show then
+			if not base.Visible then baseScale.Scale = fitScale * 0.82 end
+			base.Visible = true
+			tween(baseScale, TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+				{ Scale = fitScale }):Play()
+		else
+			tween(baseScale, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+				{ Scale = fitScale * 0.82 }):Play()
+			task.delay(0.16, function()
+				-- ignore if the window was reopened in the meantime
+				if token == animToken and not unloaded then base.Visible = false end
+			end)
+		end
+	end
+
 	local MenuKeybind = Settings.Keybind or Enum.KeyCode.RightControl
 	local function setMinimized(min)
 		windowState = not min
-		base.Visible = not min
+		showWindow(not min)
 		restoreBtn.Visible = min
+		if min then
+			local pop = restoreBtn:FindFirstChild("Pop") or new("UIScale", { Name = "Pop", Parent = restoreBtn })
+			pop.Scale = 0
+			tween(pop, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+		end
 	end
 	local function toggleMenu()
 		setMinimized(windowState) -- shown -> minimize; minimized -> restore
@@ -3008,10 +3146,12 @@ function SENZY:Window(Settings)
 
 	-- preload assets (include the restore logo so it shows instantly on minimize)
 	pcall(function()
-		local preload = { globeBtn, "rbxassetid://2849458409", "rbxassetid://73265255323268" }
+		local preload = { globeBtn }
 		if logoSrc ~= "" then table.insert(preload, restoreBtn) end
 		ContentProvider:PreloadAsync(preload)
 	end)
+
+	showWindow(true)
 
 	return Window
 end
